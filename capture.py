@@ -16,17 +16,14 @@ def run(ctl, outdir) -> int:
         if not ctl.try_screenshot(os.path.join(outdir, name)):
             failures += 1
 
-    shot("01_menu.png")
-    for _ in range(4):
-        ctl.timed_key("Down", after=1.0)
-    ctl.inject_line("")  # Enter on Draw: the pen starts tracing
+    ctl.sleep(4.0)
+    shot("01_drawing.png")
+    ctl.inject_line("")                 # finish at once
     ctl.sleep(1.0)
-    shot("02_tracing.png")
-    ctl.sleep(6.0)
-    shot("03_finished.png")
-    ctl.timed_key("BackSpace", after=1.0)
-    ctl.timed_key("Down", after=1.0)
-    ctl.inject_line("")  # Enter on Gallery
+    shot("02_ink.png")
+    ctl.inject_line(" ")                # draw another one over it
+    ctl.timed_key("Left", after=1.0)
+    ctl.inject_line("")
     ctl.sleep(1.0)
-    shot("04_gallery.png")
+    shot("03_two.png")
     return failures

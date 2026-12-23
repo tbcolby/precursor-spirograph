@@ -1,15 +1,16 @@
 # precursor-spirograph
 
-Hypotrochoid and epitrochoid curves for [Precursor](https://precursor.dev), drawn as an animated pen on the monochrome display.
+Hypotrochoid and epitrochoid curves for [Precursor](https://precursor.dev), drawn by the toy itself: a toothed wheel rolls round a toothed ring and carries a pen.
 
 ## Features
 
 - A ring (10 to 200), a wheel rolling inside it (5 up to the ring less 5) or outside it (5 up to the ring), and a pen (5 to 100 from the wheel's centre), all in steps of 5. In mathematical terms: hypotrochoids and epitrochoids.
-- The menu and the gallery show the finished curve, small, as you change it.
-- 13 gallery curves: Dahlia, Daisy, Sunflower, Lace, Wreath, Globe, Seven Loops, Five-Point Star, Limaçon, Cardioid, Nephroid, Astroid, Deltoid.
-- The curve is measured, scaled to fill the screen and centred, then traced 128 segments per tick. Only new segments are drawn, and the pen stops when the app is in the background or the curve is finished.
-- While looking at a curve, the arrows change the wheel and the pen and draw the new one.
-- Integer maths only (shared Q16.16 sine table from `precursor-appkit-core`).
+- **You see how it works.** Teeth mesh, the wheel turns, the pen starts slowly and then hurries.
+- **Ink.** A finished curve is filled wherever the line has gone round an odd number of times, which turns loops into petals and checks. F shows the bare line.
+- **Drawing over it.** Space leaves the drawing on the paper and starts another on top. Where two overlap, dark turns light: the same wheel with the pen one hole further in makes a ribbon out of every line.
+- Thirteen to begin with: Dahlia, Daisy, Sunflower, Lace, Wreath, Globe, Seven Loops, Five-Point Star, Limaçon, Cardioid, Nephroid, Astroid, Deltoid.
+- Left alone it draws by itself: each of the thirteen, then the same one again over it with the pen moved. The words go away until a key is pressed. After about a quarter of an hour everything rests to save the battery.
+- Integer maths only (shared Q16.16 sine table from `precursor-appkit-core`). Only dots that changed are painted.
 
 ## How the curve is computed
 
@@ -17,13 +18,20 @@ With `g = gcd(R, r)`, the curve closes after `r/g` turns of the rolling circle. 
 
 ## Keys
 
-| Screen | Keys |
+| Keys | |
 |---|---|
-| Menu | Up/Down field, Left/Right change a value (Enter or Left/Right moves the wheel inside or outside), Enter on a number or Draw it draws, Enter on Gallery opens it, Backspace or F4 quit |
-| Drawing | Up/Down wheel, Left/Right pen, Enter draw it again, Backspace or F4 back |
-| Gallery | Up/Down (wraps round), Enter draws, Backspace or F4 back |
+| Up/Down | wheel |
+| Left/Right | pen |
+| , and . | ring |
+| O | wheel inside or outside the ring |
+| Enter | finish at once; when finished, draw it again |
+| N, P | next and last of the thirteen |
+| Space | keep this drawing and draw another over it |
+| C | clean sheet |
+| F | ink or bare line |
+| Backspace or F4 | leave |
 
-Lowering R re-clamps r so the menu never shows an impossible state. The menu key (centre of the D-pad) is consumed by Xous and never reaches the app.
+Lowering the ring takes the wheel with it, so there is never an impossible setting. The menu key (centre of the D-pad) is consumed by Xous and never reaches the app.
 
 ## Storage
 
@@ -31,8 +39,9 @@ None. Nothing is saved.
 
 ## Limitations
 
-- Layout has not been checked on a device. Renode capture not yet run: `capture.py` is written but not executed; verification so far is the hosted build, clippy, lint and host tests.
-- Curves with very many lobes (R and r nearly equal, small gcd) are sampled at the 6144-segment cap and take a few seconds to trace.
+- Not tested on a real device. Checked with the Xous image in an emulator, clippy, lint and host tests; `capture.py` has not been run.
+- A second drawing is drawn at the scale of the first when it fits, otherwise at its own.
+- With drawings on the paper the wheel is harder to see, because it is drawn in reverse over them.
 
 ## Building
 
@@ -45,11 +54,14 @@ Host tests alone: `cd core && cargo test`.
 ## Layout
 
 ```
-core/src/lib.rs     params, presets, Curve (on-demand points), Pen (incremental)
-core/src/tests.rs   f64 reference, closure over the whole menu grid, extent, long periods
-src/main.rs         GAM registration, pump control (foreground and animating only)
-src/app.rs          key mapping and drawing
-capture.py          Renode capture sequence (not yet run)
+core/src/lib.rs      settings, the thirteen, Curve (points on demand)
+core/src/machine.rs  ring, wheel, teeth, scale
+core/src/raster.rs   one-bit picture, filling, what is different between two
+core/src/model.rs    pen, paper, the show, keys
+core/src/tests.rs    f64 reference, closure over every setting, meshing teeth, layers, keys
+src/main.rs          GAM registration, pump control (foreground and animating only)
+src/app.rs           drawing
+capture.py           Renode capture sequence (not yet run)
 ```
 
 ## Author

@@ -110,7 +110,7 @@ fn every_reachable_curve_fits_and_stays_smooth() {
                 let p = Params::new(kind, r, s, d);
                 let c = Curve::new(p, C, 140);
                 assert!((MIN_SEGMENTS..=MAX_SEGMENTS).contains(&(c.len() as i32)));
-                for (a, b) in c.segments(0..c.len()) {
+                for (a, b) in (0..c.len()).map(|i| (c.point(i), c.point(i + 1))) {
                     assert!(dist(a) <= 141.5, "{p:?} out of fit");
                     let seg = (a.0 - b.0).abs().max((a.1 - b.1).abs());
                     assert!(seg <= 16, "{p:?}: {seg}px segment");
@@ -161,49 +161,6 @@ fn presets_have_their_named_shapes() {
     assert_eq!(cusps("Nephroid"), 2);
 }
 
-/// Playtest: the cardioid sat 37 px to one side, and stars and deltoids left a
-/// strip empty, because the wheel's centre isn't the middle of the drawing.
-#[test]
-fn fitted_curves_fill_their_box_and_are_centred() {
-    let (x, y, w, h) = (6, 30, 324, 440);
-    let check = |p: Params, max: i32| {
-        let c = Curve::fitted(p, (x, y, w, h), max);
-        let mut b = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
-        for i in 0..=c.len() {
-            let q = c.point(i);
-            b = (b.0.min(q.0), b.1.min(q.1), b.2.max(q.0), b.3.max(q.1));
-        }
-        assert!(b.0 >= x - 1 && b.1 >= y - 1 && b.2 <= x + w && b.3 <= y + h, "{p:?} leaves the box: {b:?}");
-        assert!(b.2 - b.0 >= w - 12 || b.3 - b.1 >= h - 12, "{p:?} is small: {b:?}");
-        assert!((b.0 + b.2 - (2 * x + w - 1)).abs() <= 6 && (b.1 + b.3 - (2 * y + h - 1)).abs() <= 6, "{p:?} is off centre: {b:?}");
-    };
-    for pr in PRESETS {
-        check(pr.params, MAX_SEGMENTS);
-        check(pr.params, PREVIEW_SEGMENTS);
-    }
-    for (r, s) in grid().filter(|(r, s)| r % 20 == 0 && s % 15 == 0) {
-        for d in [PEN_D_MIN, 50, PEN_D_MAX] {
-            check(Params::new(Kind::Hypotrochoid, r, s, d), MAX_SEGMENTS);
-            check(Params::new(Kind::Epitrochoid, r, s, d), MAX_SEGMENTS);
-        }
-    }
-}
-
-#[test]
-fn pen_yields_each_segment_once() {
-    let c = Curve::new(PRESETS[0].params, C, 100);
-    let mut pen = Pen::new(c);
-    let mut seen = vec![false; c.len()];
-    while !pen.done() {
-        for i in pen.advance(SEGMENTS_PER_TICK) {
-            assert!(!seen[i]);
-            seen[i] = true;
-        }
-    }
-    assert!(seen.iter().all(|&s| s));
-    assert!(pen.advance(5).is_empty());
-}
-
 #[test]
 fn symmetric_under_one_symmetry_rotation() {
     // Classic Star (R'=5, r'=2): the figure has 5-fold symmetry (R' = 5 lobes).
@@ -226,4 +183,159 @@ fn preset_params_are_valid() {
         assert_eq!(p, Params::new(p.kind, p.big_r, p.small_r, p.pen_d), "{}", pr.name);
     }
     assert_eq!(Kind::Hypotrochoid.toggle().toggle(), Kind::Hypotrochoid);
+}
+
+mod drawing {
+    use crate::machine::*;
+    use crate::model::*;
+    use crate::raster::*;
+    use crate::*;
+    use precursor_appkit_core::keys::Key;
+
+    const W: i32 = 336;
+    const H: i32 = 443;
+
+    fn dark(r: &Raster) -> usize { (0..r.height()).map(|y| r.runs(y).map(|(_, n)| n).sum::<usize>()).sum() }
+
+    /// The pen is where the wheel holds it.
+    #[test]
+    fn the_wheel_carries_the_pen() {
+        for pr in PRESETS {
+            let fit = Fit::new(pr.params, W, H);
+            let c = fit.curve(pr.params);
+            for i in (0..c.len()).step_by(37) {
+                let (at, turn) = c.wheel(i);
+                let p = fixed::polar(at, (pr.params.pen_d * fit.unit()) >> 8, turn);
+                let q = c.point(i);
+                assert!((p.0 - q.0).abs() <= 24 && (p.1 - q.1).abs() <= 24, "{} {i}: {p:?} {q:?}", pr.name);
+            }
+        }
+    }
+
+    /// Rolling without slipping: teeth never overlap by more than a sliver.
+    #[test]
+    fn wheel_and_ring_mesh() {
+        for pr in PRESETS {
+            let fit = Fit::new(pr.params, W, H);
+            let c = fit.curve(pr.params);
+            for i in (0..c.len()).step_by(c.len() / 23) {
+                let (mut ring, mut wheel) = (Raster::new(W as usize, H as usize), Raster::new(W as usize, H as usize));
+                fit.ring(pr.params, &mut ring);
+                ring.fill();
+                let (at, turn) = c.wheel(i);
+                wheel.shape(&fit.teeth(pr.params, at, turn));
+                wheel.fill();
+                let both = (0..H as usize).flat_map(|y| (0..W as usize).map(move |x| (x, y))).filter(|&(x, y)| ring.dot(x, y) && wheel.dot(x, y)).count();
+                assert!(both < 60, "{} at {i}: {both} dots in each other", pr.name);
+            }
+        }
+    }
+
+    #[test]
+    fn finished_curves_fit_the_paper() {
+        for pr in PRESETS {
+            let c = Fit::new(pr.params, W, H).curve(pr.params);
+            for i in 0..c.len() {
+                let (x, y) = c.point(i);
+                assert!(x >= 0 && y >= 0 && x < W * SUB && y < H * SUB, "{}", pr.name);
+            }
+        }
+    }
+
+    fn drawn(m: &mut Model) {
+        let mut n = 0;
+        while !m.done() {
+            m.tick();
+            n += 1;
+            assert!(n < 700, "too slow");
+        }
+    }
+
+    #[test]
+    fn it_draws_inks_and_goes_on() {
+        let mut m = Model::new(W, H + 60, H);
+        assert!(m.animating() && m.words());
+        let mut r = Raster::new(W as usize, H as usize + 60);
+        m.render(&mut r);
+        let start = dark(&r);
+        drawn(&mut m);
+        m.render(&mut r);
+        assert!(dark(&r) < start, "the machine is put away");
+        assert!(dark(&r) > 8000, "and the drawing inked: {}", dark(&r));
+        let first = m.params;
+        (0..120).for_each(|_| m.tick());
+        assert_eq!(m.layers(), 1, "another one over it");
+        assert_eq!(m.params.big_r, first.big_r);
+        (0..3000).for_each(|_| m.tick());
+        assert_ne!(m.params.big_r * 1000 + m.params.small_r, first.big_r * 1000 + first.small_r);
+        assert!(!m.words());
+        (0..20_000).for_each(|_| m.tick());
+        assert!(!m.animating());
+    }
+
+    #[test]
+    fn keys_change_the_wheel_and_the_pen() {
+        let mut m = Model::new(W, H + 60, H);
+        let p = m.params;
+        m.on_key(Key::Up);
+        assert_eq!(m.params.small_r, p.small_r + 5);
+        m.on_key(Key::Left);
+        assert_eq!(m.params.pen_d, p.pen_d - 5);
+        m.on_key(Key::Char('o'));
+        assert_eq!(m.params.kind, p.kind.toggle());
+        m.on_key(Key::Char(','));
+        assert_eq!(m.params.big_r, p.big_r - 5);
+        assert_eq!(m.title(), "Your own");
+        m.on_key(Key::Char('n'));
+        assert_eq!(m.title(), PRESETS[1].name);
+        m.on_key(Key::Enter);
+        assert!(m.done(), "no need to wait");
+        m.on_key(Key::Enter);
+        assert!(!m.done(), "and again");
+        assert_eq!(m.on_key(Key::Backspace), Outcome::Leave);
+    }
+
+    #[test]
+    fn layers_lie_on_top_of_each_other_and_can_be_wiped() {
+        let mut m = Model::new(W, H + 60, H);
+        let mut r = Raster::new(W as usize, H as usize + 60);
+        m.on_key(Key::Enter);
+        m.render(&mut r);
+        let one = dark(&r);
+        m.on_key(Key::Char(' '));
+        assert_eq!(m.layers(), 1);
+        m.on_key(Key::Up);
+        m.on_key(Key::Enter);
+        m.render(&mut r);
+        assert_ne!(dark(&r), one);
+        m.on_key(Key::Char('c'));
+        assert_eq!(m.layers(), 0);
+        // the same curve twice is nothing at all
+        m.on_key(Key::Char(' '));
+        m.on_key(Key::Enter);
+        m.on_key(Key::Char(' '));
+        m.on_key(Key::Enter);
+        for _ in 0..40 {
+            m.on_key(Key::Char(' '));
+        }
+        assert!(m.layers() < 100);
+    }
+
+    #[test]
+    fn every_setting_draws() {
+        let mut m = Model::new(W, H + 60, H);
+        let mut r = Raster::new(W as usize, H as usize + 60);
+        for kind in [Kind::Hypotrochoid, Kind::Epitrochoid] {
+            for (b, s, d) in [(200, 195, 100), (10, 5, 100), (200, 5, 5), (10, 10, 100), (200, 200, 100)] {
+                m.params = Params::new(kind, b, s, d);
+                m.on_key(Key::Right);
+                m.on_key(Key::Left);
+                for _ in 0..5 {
+                    m.tick();
+                    m.render(&mut r);
+                    assert!(dark(&r) > 100);
+                }
+            }
+        }
+    }
 }
