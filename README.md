@@ -19,7 +19,7 @@ With `g = gcd(R, r)`, the curve closes after `r/g` turns of the rolling circle. 
 
 | Screen | Keys |
 |---|---|
-| Menu | Up/Down field, Left/Right change a value (Enter or Left/Right moves the wheel inside or outside), Enter on Draw it or Gallery, Backspace or F4 quit |
+| Menu | Up/Down field, Left/Right change a value (Enter or Left/Right moves the wheel inside or outside), Enter on a number or Draw it draws, Enter on Gallery opens it, Backspace or F4 quit |
 | Drawing | Up/Down wheel, Left/Right pen, Enter draw it again, Backspace or F4 back |
 | Gallery | Up/Down (wraps round), Enter draws, Backspace or F4 back |
 

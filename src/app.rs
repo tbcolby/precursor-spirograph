@@ -21,7 +21,6 @@ enum View {
 }
 
 const MENU_ROWS: usize = 6;
-const ROW_DRAW: usize = 4;
 const ROW_GALLERY: usize = 5;
 
 pub struct App {
@@ -143,9 +142,9 @@ impl App {
             }
             Key::Enter => match self.menu.selected {
                 0 => self.params.toggle_kind(),
-                ROW_DRAW => self.start(self.params),
                 ROW_GALLERY => self.view = View::Gallery,
-                _ => {}
+                // Enter on a number draws it too: a row that ignores Enter feels broken.
+                _ => self.start(self.params),
             },
             k if k.is_back() => return Action::Leave,
             _ => {}
