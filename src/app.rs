@@ -5,7 +5,7 @@ use gam::GlyphStyle;
 use precursor_appkit::keys::Key;
 use precursor_appkit::layout::ListState;
 use precursor_appkit::screen::{Screen, MARGIN};
-use spirograph_core::{Curve, Params, Pen, PRESETS, SEGMENTS_PER_TICK};
+use spirograph_core::{Curve, Params, Pen, MAX_SEGMENTS, PRESETS, PREVIEW_SEGMENTS, SEGMENTS_PER_TICK};
 
 #[derive(PartialEq, Eq)]
 pub enum Action {
@@ -69,9 +69,33 @@ impl App {
 
     fn restart(&mut self) {
         let (top, bottom) = self.content();
-        let w = self.screen.size().x as i32;
-        let fit = ((w - 2 * MARGIN as i32) / 2).min((bottom - top) as i32 / 2 - 2).max(8);
-        self.pen = Pen::new(Curve::new(self.params, (w / 2, ((top + bottom) / 2) as i32), fit));
+        let w = self.screen.size().x as i32 - 2 * MARGIN as i32;
+        let area = (MARGIN as i32, top as i32, w, (bottom - top) as i32);
+        self.pen = Pen::new(Curve::fitted(self.params, area, MAX_SEGMENTS));
+    }
+
+    /// Change a value and draw the new curve from the start.
+    fn retune(&mut self, change: impl FnOnce(&mut Params)) {
+        let before = self.params;
+        change(&mut self.params);
+        if self.params != before {
+            self.restart();
+        }
+    }
+
+    /// The whole curve `p`, small, between `top` and `bottom`.
+    fn draw_small(&self, p: Params, top: isize, bottom: isize) {
+        if bottom - top >= 60 {
+            let w = self.screen.size().x as i32 - 2 * MARGIN as i32;
+            let area = (MARGIN as i32, top as i32, w, (bottom - top) as i32);
+            let c = Curve::fitted(p, area, PREVIEW_SEGMENTS);
+            self.screen.lines(c.segments(0..c.len()), self.clip(), 1);
+        }
+    }
+
+    /// Lists take the rows they need, and the picture gets the rest.
+    fn list_bottom(&self, top: isize, bottom: isize, rows: usize) -> isize {
+        (top + rows as isize * (self.screen.line_height(GlyphStyle::Regular) + 4)).min(bottom)
     }
 
     fn start(&mut self, p: Params) {
@@ -85,12 +109,16 @@ impl App {
             View::Menu => return self.menu_key(key),
             View::Drawing => match key {
                 Key::Enter => self.restart(),
+                Key::Up => self.retune(|p| p.step_small_r(1)),
+                Key::Down => self.retune(|p| p.step_small_r(-1)),
+                Key::Right => self.retune(|p| p.step_pen_d(1)),
+                Key::Left => self.retune(|p| p.step_pen_d(-1)),
                 k if k.is_back() => self.view = View::Menu,
                 _ => {}
             },
             View::Gallery => match key {
-                Key::Up => self.gallery.step(-1, PRESETS.len(), self.visible),
-                Key::Down => self.gallery.step(1, PRESETS.len(), self.visible),
+                Key::Up => self.gallery.step_wrapping(-1, PRESETS.len(), self.visible),
+                Key::Down => self.gallery.step_wrapping(1, PRESETS.len(), self.visible),
                 Key::Enter => self.start(PRESETS[self.gallery.selected].params),
                 k if k.is_back() => self.view = View::Menu,
                 _ => {}
@@ -148,28 +176,34 @@ impl App {
         match self.view {
             View::Menu => {
                 let top = self.screen.header("Spirograph");
-                let bottom = self.screen.footer("↑↓ field  ←→ change  ⏎ go  ⌫ quit");
+                let bottom = self.screen.footer("↑↓ choose · ←→ change · ⏎ go · Backspace leave");
                 let items = [
-                    format!("Type: {}", p.kind.label()),
-                    format!("Outer R: {}", p.big_r),
-                    format!("Inner r: {}", p.small_r),
-                    format!("Pen d: {}", p.pen_d),
-                    "Draw".to_string(),
+                    format!("Wheel rolls: {}", p.kind.label()),
+                    format!("Ring: {}", p.big_r),
+                    format!("Wheel: {}", p.small_r),
+                    format!("Pen: {}", p.pen_d),
+                    "Draw it".to_string(),
                     "Gallery".to_string(),
                 ];
-                self.visible = self.screen.list(top, bottom, &items, &self.menu);
+                let end = self.list_bottom(top, bottom, items.len());
+                self.visible = self.screen.list(top, end, &items, &self.menu);
+                self.draw_small(p, end + 6, bottom - 2);
             }
             View::Drawing => {
-                self.screen.header(&format!("R{} r{} d{}  {} turns", p.big_r, p.small_r, p.pen_d, p.period_turns()));
-                self.screen.footer("⏎ redraw  ⌫ back");
+                let turns = p.period_turns();
+                let s = if turns == 1 { "" } else { "s" };
+                self.screen.header(&format!("Ring {}, wheel {}, pen {}: {turns} turn{s}", p.big_r, p.small_r, p.pen_d));
+                self.screen.footer("↑↓ wheel · ←→ pen · ⏎ draw again · Backspace");
                 let drawn = self.pen.drawn();
                 self.screen.lines(self.pen.curve.segments(0..drawn), self.clip(), 1);
             }
             View::Gallery => {
                 let top = self.screen.header("Gallery");
-                let bottom = self.screen.footer("↑↓ move  ⏎ draw  ⌫ back");
+                let bottom = self.screen.footer("↑↓ choose · ⏎ draw · Backspace back");
                 let items: Vec<&str> = PRESETS.iter().map(|pr| pr.name).collect();
-                self.visible = self.screen.list(top, bottom, &items, &self.gallery);
+                let end = self.list_bottom(top, bottom, items.len());
+                self.visible = self.screen.list(top, end, &items, &self.gallery);
+                self.draw_small(PRESETS[self.gallery.selected].params, end + 6, bottom - 2);
             }
         }
         self.screen.flush();

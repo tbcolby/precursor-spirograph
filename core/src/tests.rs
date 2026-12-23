@@ -21,7 +21,8 @@ fn reference(p: &Params, c: &Curve, fit: i32, i: usize) -> (f64, f64) {
             (r + s) * t.sin() - d * ((r + s) / s * t).sin(),
         ),
     };
-    (C.0 as f64 + x * scale, C.1 as f64 + y * scale)
+    // the app draws it a quarter turn round, pointing up
+    (C.0 as f64 + y * scale, C.1 as f64 - x * scale)
 }
 
 #[test]
@@ -94,7 +95,7 @@ fn audit_extent_hypo_uses_r_minus_r_and_epi_fits() {
             assert!(dist(c.point(i)) <= 141.5, "{} reaches {}", pr.name, dist(c.point(i)));
         }
     }
-    let card = Curve::new(PRESETS[4].params, C, 140);
+    let card = Curve::new(PRESETS.iter().find(|p| p.name == "Cardioid").unwrap().params, C, 140);
     let reach = (0..=card.len()).map(|i| dist(card.point(i))).fold(0.0f64, f64::max);
     assert!((reach - 140.0).abs() <= 2.0, "cardioid reach {reach}");
 }
@@ -160,6 +161,34 @@ fn presets_have_their_named_shapes() {
     assert_eq!(cusps("Nephroid"), 2);
 }
 
+/// Playtest: the cardioid sat 37 px to one side, and stars and deltoids left a
+/// strip empty, because the wheel's centre isn't the middle of the drawing.
+#[test]
+fn fitted_curves_fill_their_box_and_are_centred() {
+    let (x, y, w, h) = (6, 30, 324, 440);
+    let check = |p: Params, max: i32| {
+        let c = Curve::fitted(p, (x, y, w, h), max);
+        let mut b = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
+        for i in 0..=c.len() {
+            let q = c.point(i);
+            b = (b.0.min(q.0), b.1.min(q.1), b.2.max(q.0), b.3.max(q.1));
+        }
+        assert!(b.0 >= x - 1 && b.1 >= y - 1 && b.2 <= x + w && b.3 <= y + h, "{p:?} leaves the box: {b:?}");
+        assert!(b.2 - b.0 >= w - 12 || b.3 - b.1 >= h - 12, "{p:?} is small: {b:?}");
+        assert!((b.0 + b.2 - (2 * x + w - 1)).abs() <= 6 && (b.1 + b.3 - (2 * y + h - 1)).abs() <= 6, "{p:?} is off centre: {b:?}");
+    };
+    for pr in PRESETS {
+        check(pr.params, MAX_SEGMENTS);
+        check(pr.params, PREVIEW_SEGMENTS);
+    }
+    for (r, s) in grid().filter(|(r, s)| r % 20 == 0 && s % 15 == 0) {
+        for d in [PEN_D_MIN, 50, PEN_D_MAX] {
+            check(Params::new(Kind::Hypotrochoid, r, s, d), MAX_SEGMENTS);
+            check(Params::new(Kind::Epitrochoid, r, s, d), MAX_SEGMENTS);
+        }
+    }
+}
+
 #[test]
 fn pen_yields_each_segment_once() {
     let c = Curve::new(PRESETS[0].params, C, 100);
@@ -197,5 +226,4 @@ fn preset_params_are_valid() {
         assert_eq!(p, Params::new(p.kind, p.big_r, p.small_r, p.pen_d), "{}", pr.name);
     }
     assert_eq!(Kind::Hypotrochoid.toggle().toggle(), Kind::Hypotrochoid);
-    assert_eq!(Kind::Epitrochoid.label(), "Epitrochoid");
 }

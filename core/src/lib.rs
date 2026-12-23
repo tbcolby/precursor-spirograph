@@ -26,6 +26,8 @@ pub const STEP: i32 = 5;
 /// Upper bound on segments per curve (memory is constant: points are computed on demand).
 pub const MAX_SEGMENTS: i32 = 6144;
 pub const MIN_SEGMENTS: i32 = 256;
+/// Segments in the small picture under the menu: enough for its size, and quick to redraw on every key.
+pub const PREVIEW_SEGMENTS: i32 = 1536;
 /// Segments revealed per animation tick.
 pub const SEGMENTS_PER_TICK: usize = 128;
 
@@ -36,10 +38,11 @@ pub enum Kind {
 }
 
 impl Kind {
+    /// Where the wheel rolls.
     pub fn label(self) -> &'static str {
         match self {
-            Kind::Hypotrochoid => "Hypotrochoid",
-            Kind::Epitrochoid => "Epitrochoid",
+            Kind::Hypotrochoid => "inside the ring",
+            Kind::Epitrochoid => "outside the ring",
         }
     }
 
@@ -117,16 +120,19 @@ const fn preset(name: &'static str, kind: Kind, big_r: i32, small_r: i32, pen_d:
 }
 
 pub const PRESETS: &[Preset] = &[
-    preset("Classic Star", Kind::Hypotrochoid, 100, 40, 30),
-    preset("Pentagon Flower", Kind::Hypotrochoid, 100, 60, 50),
-    preset("Triangle Rose", Kind::Hypotrochoid, 90, 30, 25),
-    preset("Seven-Point", Kind::Hypotrochoid, 105, 15, 12),
+    preset("Dahlia", Kind::Hypotrochoid, 200, 85, 60),
+    preset("Daisy", Kind::Hypotrochoid, 105, 50, 75),
+    preset("Sunflower", Kind::Hypotrochoid, 200, 45, 90),
+    preset("Lace", Kind::Hypotrochoid, 200, 15, 45),
+    preset("Wreath", Kind::Epitrochoid, 100, 15, 40),
+    preset("Globe", Kind::Epitrochoid, 105, 40, 75),
+    preset("Seven Loops", Kind::Hypotrochoid, 105, 15, 30),
+    preset("Five-Point Star", Kind::Hypotrochoid, 100, 40, 30),
+    preset("Limaçon", Kind::Epitrochoid, 50, 50, 80),
     preset("Cardioid", Kind::Epitrochoid, 50, 50, 50),
-    preset("Limaçon", Kind::Epitrochoid, 60, 40, 50),
     preset("Nephroid", Kind::Epitrochoid, 50, 25, 25),
     preset("Astroid", Kind::Hypotrochoid, 100, 25, 25),
     preset("Deltoid", Kind::Hypotrochoid, 90, 30, 30),
-    preset("Spirograph #42", Kind::Hypotrochoid, 96, 36, 24),
 ];
 
 /// A sampled spirograph: `len()` segments between `len() + 1` points,
@@ -161,6 +167,30 @@ impl Curve {
         Self { kind: p.kind, rp, f2, n, center, a_q: k * scale, d_q: p.pen_d * scale }
     }
 
+    /// Curve that fills the box `(x, y, w, h)`, centred in it. A cardioid or a
+    /// five-pointed star reaches further one way than the other, so the curve
+    /// is measured first instead of trusting [`Params::extent`]. At most
+    /// `max_segments` are used (fewer are enough for a small picture).
+    pub fn fitted(p: Params, (x, y, w, h): (i32, i32, i32, i32), max_segments: i32) -> Self {
+        const REF: i32 = 1024;
+        let mut c = Self::new(p, (0, 0), REF);
+        let mut b = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
+        for i in 0..c.len() {
+            let q = c.point(i);
+            b = (b.0.min(q.0), b.1.min(q.1), b.2.max(q.0), b.3.max(q.1));
+        }
+        let (bw, bh) = ((b.2 - b.0).max(1) as i64, (b.3 - b.1).max(1) as i64);
+        let (w1, h1) = ((w - 1).max(1) as i64, (h - 1).max(1) as i64);
+        // the scale as a fraction num / den of the measured curve
+        let (num, den) = if w1 * bh < h1 * bw { (w1, bw) } else { (h1, bh) };
+        let scale = |v: i32| (v as i64 * num / den) as i32;
+        c.a_q = scale(c.a_q);
+        c.d_q = scale(c.d_q);
+        c.center = (x + (w - 1) / 2 - scale((b.0 + b.2) / 2), y + (h - 1) / 2 - scale((b.1 + b.3) / 2));
+        c.n = c.n.min(max_segments.max(MIN_SEGMENTS));
+        c
+    }
+
     pub fn len(&self) -> usize { self.n as usize }
 
     pub fn is_empty(&self) -> bool { false }
@@ -173,7 +203,8 @@ impl Curve {
         let (dx, dy) = (mul(self.d_q, cos(a2)), mul(self.d_q, sin(a2)));
         let x = mul(self.a_q, cos(a1)) + if self.kind == Kind::Hypotrochoid { dx } else { -dx };
         let y = mul(self.a_q, sin(a1)) - dy;
-        (self.center.0 + ((x + (1 << 15)) >> 16), self.center.1 + ((y + (1 << 15)) >> 16))
+        // turned a quarter, so the first point (and every star) points up
+        (self.center.0 + ((y + (1 << 15)) >> 16), self.center.1 - ((x + (1 << 15)) >> 16))
     }
 
     pub fn segments(&self, range: core::ops::Range<usize>) -> impl Iterator<Item = ((i32, i32), (i32, i32))> + '_ {

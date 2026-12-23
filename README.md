@@ -4,9 +4,11 @@ Hypotrochoid and epitrochoid curves for [Precursor](https://precursor.dev), draw
 
 ## Features
 
-- Curve type (hypotrochoid, rolling inside; epitrochoid, rolling outside), outer radius R (10 to 200), inner radius r (5 up to R-5, or up to R for epitrochoids), pen distance d (5 to 100), all in steps of 5.
-- 10 presets: Classic Star, Pentagon Flower, Triangle Rose, Seven-Point, Cardioid, Limaçon, Nephroid, Astroid, Deltoid, Spirograph #42.
-- The curve is scaled so its true extent fits the screen (R-r+d for hypotrochoids, R+r+d for epitrochoids) and is traced a few dozen segments per tick. Only new segments are drawn, and the pen stops when the app is in the background or the curve is finished.
+- A ring (10 to 200), a wheel rolling inside it (5 up to the ring less 5) or outside it (5 up to the ring), and a pen (5 to 100 from the wheel's centre), all in steps of 5. In mathematical terms: hypotrochoids and epitrochoids.
+- The menu and the gallery show the finished curve, small, as you change it.
+- 13 gallery curves: Dahlia, Daisy, Sunflower, Lace, Wreath, Globe, Seven Loops, Five-Point Star, Limaçon, Cardioid, Nephroid, Astroid, Deltoid.
+- The curve is measured, scaled to fill the screen and centred, then traced 128 segments per tick. Only new segments are drawn, and the pen stops when the app is in the background or the curve is finished.
+- While looking at a curve, the arrows change the wheel and the pen and draw the new one.
 - Integer maths only (shared Q16.16 sine table from `precursor-appkit-core`).
 
 ## How the curve is computed
@@ -17,9 +19,9 @@ With `g = gcd(R, r)`, the curve closes after `r/g` turns of the rolling circle. 
 
 | Screen | Keys |
 |---|---|
-| Menu | Up/Down field, Left/Right change a value (Enter or Left/Right toggles the type), Enter on Draw or Gallery, Backspace or F4 quit |
-| Drawing | Enter restart the pen, Backspace or F4 back |
-| Gallery | Up/Down, Enter draws, Backspace or F4 back |
+| Menu | Up/Down field, Left/Right change a value (Enter or Left/Right moves the wheel inside or outside), Enter on Draw it or Gallery, Backspace or F4 quit |
+| Drawing | Up/Down wheel, Left/Right pen, Enter draw it again, Backspace or F4 back |
+| Gallery | Up/Down (wraps round), Enter draws, Backspace or F4 back |
 
 Lowering R re-clamps r so the menu never shows an impossible state. The menu key (centre of the D-pad) is consumed by Xous and never reaches the app.
 
@@ -31,7 +33,6 @@ None. Nothing is saved.
 
 - Layout has not been checked on a device. Renode capture not yet run: `capture.py` is written but not executed; verification so far is the hosted build, clippy, lint and host tests.
 - Curves with very many lobes (R and r nearly equal, small gcd) are sampled at the 6144-segment cap and take a few seconds to trace.
-- An epitrochoid's drawn size is scaled by the analytic extent bound, which is exact only where the pen aligns; some epitrochoids fill slightly less than the full box.
 
 ## Building
 
